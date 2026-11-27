@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.MediaStore
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -50,6 +51,12 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val HOST = "pos.primehub.co.jp"
         const val HOME = "https://$HOST/login.php"
+        /** injected into Prime POS pages: print() opens Android's print screen; a blob: download link is saved to Downloads */
+        const val PAGE_HELPERS = """(function(){if(window.__ppApp||!window.PrimePOSApp)return;window.__ppApp=1;
+window.print=function(){try{PrimePOSApp.printPage(document.title||'Prime POS')}catch(e){}};
+function save(a){var h=a.href||'',n=a.getAttribute('download')||'download';fetch(h).then(function(r){return r.blob()}).then(function(b){var f=new FileReader();f.onload=function(){var s=String(f.result);PrimePOSApp.saveFile(n,b.type||'',s.slice(s.indexOf(',')+1))};f.readAsDataURL(b)})}
+var oc=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if((this.href||'').indexOf('blob:')===0&&this.hasAttribute('download')){save(this);return}return oc.apply(this,arguments)};
+document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[download]');if(a&&(a.href||'').indexOf('blob:')===0){e.preventDefault();save(a)}},true)})();"""
     }
 
     private lateinit var web: WebView
@@ -111,6 +118,9 @@ class MainActivity : AppCompatActivity() {
                 // the POS screen works offline (kept by its service worker): remember it, so the offline page can offer it
                 if (u.host == HOST && (u.path ?: "").matches(Regex("^/s/[^/]+/pos/(index\\.php)?$"))) getPreferences(MODE_PRIVATE).edit().putString("lastPos", "${u.scheme}://${u.host}${u.path}").apply()
                 CookieManager.getInstance().flush()
+                // what a phone browser does but a WebView does not: print() (見積書・領収書, monthly report → Save as PDF)
+                // and files a page makes itself (blob: links, e.g. CSV from the platform console) — both go through the bridge
+                if (u.host == HOST) view.evaluateJavascript(PAGE_HELPERS, null)
                 // some WebView versions (and pages kept by a service worker) show their own "Webpage not available · net::ERR_FAILED"
                 // without calling onReceivedError: if that page is on screen, replace it with ours
                 if (url.startsWith("http")) view.evaluateJavascript("(function(){var t=document.body?document.body.innerText:'';return /net::ERR_|Webpage not available|ウェブページを表示できません/.test(t)&&!document.querySelector('script[src]');})()") {
@@ -173,6 +183,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         web.setDownloadListener { url, ua, cd, mime, _ ->   // e.g. menu CSV export
+            if (url.startsWith("blob:")) return@setDownloadListener   // made in the page: saved by PAGE_HELPERS + saveFile()
             try {
                 val name = URLUtil.guessFileName(url, cd, mime)
                 val req = DownloadManager.Request(Uri.parse(url))
@@ -359,6 +370,32 @@ class MainActivity : AppCompatActivity() {
                 printView = w
                 w.loadDataWithBaseURL("https://$HOST/", html, "text/html", "utf-8", null)
             }
+        }
+        /** print the page on screen (見積書・領収書, monthly report) with Android's print screen: Save as PDF or a printer */
+        @JavascriptInterface fun printPage(title: String) {
+            if (!ok()) return
+            runOnUiThread {
+                try {
+                    val name = title.ifBlank { "Prime POS" }.take(80)
+                    (getSystemService(PRINT_SERVICE) as android.print.PrintManager).print(name, web.createPrintDocumentAdapter(name),
+                        android.print.PrintAttributes.Builder().setMediaSize(android.print.PrintAttributes.MediaSize.ISO_A4).build())
+                } catch (e: Exception) { toast("⚠ " + (e.message ?: "print")) }
+            }
+        }
+        /** a file the page made itself (CSV from the platform console …), base64: saved to Downloads */
+        @JavascriptInterface fun saveFile(name: String, mime: String, data: String) {
+            if (!ok()) return
+            try {
+                val bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT)
+                if (bytes.size > 20 * 1024 * 1024) { toast("⚠ too large"); return }
+                val safe = name.replace(Regex("[\\/:*?\"<>|\u0000-\u001f]"), "_").take(80).ifBlank { "download" }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val v = android.content.ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, safe); put(MediaStore.Downloads.MIME_TYPE, mime.ifBlank { "application/octet-stream" }) }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: throw Exception("save")
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: throw Exception("save")
+                } else java.io.File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), safe).writeBytes(bytes)   // Android 7–9: the app's own Downloads folder, no permission needed
+                toast("⬇ $safe")
+            } catch (e: Exception) { toast("⚠ " + (e.message ?: "save")) }
         }
         /** open Android's Bluetooth settings to pair a printer */
         @JavascriptInterface fun btSettings() {
