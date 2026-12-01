@@ -14,7 +14,9 @@ import java.nio.charset.Charset
  *   [[CENTER]]  centre this line
  *   [[BIG]]     double width + double height
  *   [[BOLD]]    bold
+ *   [[TALL]]    double height, normal width (kitchen tickets: big enough to read, long names still fit)
  *   [[DRAWER]]  open the cash drawer (a line with only this prints nothing)
+ *   [[CUT]]     (a line of its own) feed and cut here: one ticket per dish (Prime POS 1.19.0, "single item per ticket")
  * Japanese text is sent as Shift-JIS (Windows-31J) with Kanji mode on, which Japanese-model printers expect.
  */
 object EscPos {
@@ -22,7 +24,7 @@ object EscPos {
     private const val GS: Byte = 0x1D
     private const val FS: Byte = 0x1C
     private val SJIS: Charset = Charset.forName("windows-31j")
-    private val MARK = Regex("^\\[\\[(CENTER|BIG|BOLD|DRAWER)]]")
+    private val MARK = Regex("^\\[\\[(CENTER|BIG|BOLD|DRAWER|TALL)]]")
 
     fun render(text: String, kanji: Boolean = true, cut: Boolean = true): ByteArray {
         val out = ByteArrayOutputStream()
@@ -30,23 +32,24 @@ object EscPos {
         out.write(byteArrayOf(ESC, 0x40))                                        // initialise
         if (kanji) out.write(byteArrayOf(FS, 0x26, FS, 0x43, 0x01))              // Kanji mode on, Shift-JIS
         for (raw in text.replace("\r\n", "\n").trimEnd('\n').split("\n")) {
+            if (raw.trim() == "[[CUT]]") { if (printed) out.write(byteArrayOf(ESC, 0x64, 0x04, GS, 0x56, 0x42, 0x00)); printed = false; continue }
             var line = raw
-            var center = false; var big = false; var bold = false; var drawer = false
+            var center = false; var big = false; var bold = false; var drawer = false; var tall = false
             while (true) {
                 val m = MARK.find(line) ?: break
-                when (m.groupValues[1]) { "CENTER" -> center = true; "BIG" -> big = true; "BOLD" -> bold = true; "DRAWER" -> drawer = true }
+                when (m.groupValues[1]) { "CENTER" -> center = true; "BIG" -> big = true; "BOLD" -> bold = true; "DRAWER" -> drawer = true; "TALL" -> tall = true }
                 line = line.substring(m.value.length)
             }
             if (drawer) out.write(drawerKick())
             if (drawer && line.isEmpty()) continue
             if (center) out.write(byteArrayOf(ESC, 0x61, 0x01))
-            if (big) out.write(byteArrayOf(GS, 0x21, 0x11))
+            if (big) out.write(byteArrayOf(GS, 0x21, 0x11)) else if (tall) out.write(byteArrayOf(GS, 0x21, 0x01))
             if (bold) out.write(byteArrayOf(ESC, 0x45, 0x01))
             out.write(encode(line, kanji))
             out.write(0x0A)
             printed = true
             if (center) out.write(byteArrayOf(ESC, 0x61, 0x00))
-            if (big) out.write(byteArrayOf(GS, 0x21, 0x00))
+            if (big || tall) out.write(byteArrayOf(GS, 0x21, 0x00))
             if (bold) out.write(byteArrayOf(ESC, 0x45, 0x00))
         }
         if (cut && printed) out.write(byteArrayOf(ESC, 0x64, 0x04, GS, 0x56, 0x42, 0x00))    // feed 4 lines, partial cut

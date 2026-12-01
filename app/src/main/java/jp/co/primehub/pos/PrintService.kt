@@ -124,6 +124,7 @@ class PrintService : Service() {
         c.connectTimeout = 10000; c.readTimeout = 15000
         c.setRequestProperty("User-Agent", "PrimePOSApp/" + BuildConfigHelper.version(this))
         c.setRequestProperty("X-Print-Key", key)
+        c.setRequestProperty("X-Print-Caps", "cut,tall")   // this app understands [[CUT]] (one ticket per dish) and [[TALL]] (double height)
         try {
             val code = c.responseCode
             val body = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
