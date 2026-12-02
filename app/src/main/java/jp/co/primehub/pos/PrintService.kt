@@ -107,7 +107,8 @@ class PrintService : Service() {
         val p = job.getJSONObject("printer")
         val name = p.optString("name", "Printer"); val ip = p.getString("ip"); val port = p.optInt("port", 9100)
         try {
-            EscPos.send(this, ip, port, EscPos.render(job.optString("text", ""), Prefs.kanji(this)), p.optInt("copies", 1))
+            val dots = if (p.optInt("width", 42) <= 32) 384 else 576   // 58 mm / 80 mm paper
+            EscPos.send(this, ip, port, EscPos.render(job.optString("text", ""), Prefs.kanji(this), widthDots = dots), p.optInt("copies", 1))
             http("$url?action=ack&id=$id", key)
             val t = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
             val table = job.optString("table", "")
@@ -124,7 +125,7 @@ class PrintService : Service() {
         c.connectTimeout = 10000; c.readTimeout = 15000
         c.setRequestProperty("User-Agent", "PrimePOSApp/" + BuildConfigHelper.version(this))
         c.setRequestProperty("X-Print-Key", key)
-        c.setRequestProperty("X-Print-Caps", "cut,tall")   // this app understands [[CUT]] (one ticket per dish) and [[TALL]] (double height)
+        c.setRequestProperty("X-Print-Caps", "cut,tall,img")   // this app understands [[CUT]] (one ticket per dish), [[TALL]] (double height) and [[IMG]] (a line as a picture: 🌶)
         try {
             val code = c.responseCode
             val body = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
