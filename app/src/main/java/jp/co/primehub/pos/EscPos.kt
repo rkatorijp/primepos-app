@@ -82,6 +82,8 @@ object EscPos {
             typeface = Typeface.create(Typeface.DEFAULT, if (bold || large) Typeface.BOLD else Typeface.NORMAL)
         }
         if (line.isEmpty()) return bitmapBytes(w, (paint.textSize * 0.6f).toInt()) { }
+        // big one-piece lines (the shop name) shrink until they fit on one line instead of wrapping (the owner asked)
+        if (large && line.indexOf('\t') < 0) while (paint.textSize > w / 21f && paint.measureText(line) > w - 2 * margin) paint.textSize -= 1f
         val tab = line.indexOf('\t')
         val left = if (tab >= 0) line.substring(0, tab) else line
         val right = if (tab >= 0) line.substring(tab + 1) else ""
