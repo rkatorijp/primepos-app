@@ -89,7 +89,9 @@ class PrintService : Service() {
                 val jobs = res.optJSONArray("jobs")
                 if (jobs != null && jobs.length() > 0) {
                     idle = 0
-                    for (i in 0 until jobs.length()) printJob(url, key, jobs.getJSONObject(i))
+                    var allOk = true
+                    for (i in 0 until jobs.length()) if (!printJob(url, key, jobs.getJSONObject(i))) allOk = false
+                    if (allOk) continue   // more tickets often follow right away (kitchen + drinks): ask again at once
                 } else {
                     idle++
                     if (lastStatus.isEmpty() || lastStatus.startsWith("⚠ " + getString(R.string.print_offline_prefix))) status(getString(R.string.print_waiting))
@@ -98,24 +100,29 @@ class PrintService : Service() {
             } catch (e: Exception) {
                 status("⚠ " + getString(R.string.print_offline_prefix) + " " + (e.message ?: e.javaClass.simpleName))
             }
-            try { Thread.sleep(if (idle > 100) 5000 else 2500) } catch (_: InterruptedException) { return }
+            // 1.0.9: ask every second while the shop is busy (a ticket comes out ~1 s after the order instead of up to 2.5 s),
+            // a bit slower after 1 minute without tickets, and every 3 s after 5 quiet minutes to spare battery and the server
+            val wait = when { idle < 60 -> 1000L; idle < 300 -> 1500L; else -> 3000L }
+            try { Thread.sleep(wait) } catch (_: InterruptedException) { return }
         }
     }
 
-    private fun printJob(url: String, key: String, job: JSONObject) {
+    private fun printJob(url: String, key: String, job: JSONObject): Boolean {
         val id = job.getInt("id")
         val p = job.getJSONObject("printer")
         val name = p.optString("name", "Printer"); val ip = p.getString("ip"); val port = p.optInt("port", 9100)
         try {
             val dots = if (p.optInt("width", 42) <= 32) 384 else 576   // 58 mm / 80 mm paper
             EscPos.send(this, ip, port, EscPos.render(job.optString("text", ""), Prefs.kanji(this), widthDots = dots), p.optInt("copies", 1))
-            http("$url?action=ack&id=$id", key)
+            http("$url?action=ack&id=$id", key)   // before the next check, or the same ticket could print twice
             val t = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
             val table = job.optString("table", "")
             status("✓ $t  $name" + (if (table.isNotEmpty() && table != "null") "  ·  T$table" else ""))
+            return true
         } catch (e: Exception) {
             try { http("$url?action=fail&id=$id", key) } catch (_: Exception) {}
             status("⚠ $name " + (if (BtPrinter.isBt(ip)) "(Bluetooth) " else "($ip) ") + getString(R.string.print_failed) + ": " + (BtPrinter.reason(e) ?: e.message ?: ""))
+            return false
         }
     }
 
@@ -132,7 +139,9 @@ class PrintService : Service() {
             if (code == 403) throw IllegalStateException(getString(R.string.print_bad_key))
             if (code !in 200..299) throw IllegalStateException("HTTP $code")
             return JSONObject(body)
-        } finally { c.disconnect() }
+        } catch (e: Exception) { c.disconnect(); throw e }
+        // 1.0.9: no disconnect() on success: the body is read to the end, so Android keeps the HTTPS connection open and
+        // reuses it for the next request (no new TLS handshake every time: each check is several hundred ms faster)
     }
 
 
