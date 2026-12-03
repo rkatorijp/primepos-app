@@ -22,7 +22,9 @@ import java.nio.charset.Charset
  *   [[TALL]]    double height, normal width (kitchen tickets: big enough to read, long names still fit)
  *   [[DRAWER]]  open the cash drawer (a line with only this prints nothing)
  *   [[CUT]]     (a line of its own) feed and cut here: one ticket per dish (Prime POS 1.19.0, "single item per ticket")
- *   [[IMG]]     print this line as a picture (drawn by Android), so emoji the printer has no font for still print, e.g. 🌶🌶(2)
+ *   [[IMG]]     print this line as a picture (drawn by Android), so emoji the printer has no font for still print, e.g. 🌶🌶(2).
+ *               Receipts (app 1.0.8, caps "rcpt") come with every line as [[IMG]]: "left<TAB>right" puts the price on the right edge,
+ *               a line of only "-" is a dotted rule, and the text uses Android's normal font, like the Loyverse receipt.
  * Japanese text is sent as Shift-JIS (Windows-31J) with Kanji mode on, which Japanese-model printers expect.
  */
 object EscPos {
@@ -38,7 +40,8 @@ object EscPos {
         var printed = false   // a job with only [[DRAWER]] opens the drawer without feeding or cutting blank paper
         out.write(byteArrayOf(ESC, 0x40))                                        // initialise
         if (kanji) out.write(byteArrayOf(FS, 0x26, FS, 0x43, 0x01))              // Kanji mode on, Shift-JIS
-        for (raw in text.replace("\r\n", "\n").trimEnd('\n').split("\n")) {
+        val clean = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC)   // "ハ"+゛ from a Mac -> "バ" (Shift-JIS has no combining marks)
+        for (raw in clean.replace("\r\n", "\n").trimEnd('\n').split("\n")) {
             if (raw.trim() == "[[CUT]]") { if (printed) out.write(byteArrayOf(ESC, 0x64, 0x04, GS, 0x56, 0x42, 0x00)); printed = false; continue }
             var line = raw
             var center = false; var big = false; var bold = false; var drawer = false; var tall = false; var img = false
@@ -64,19 +67,58 @@ object EscPos {
         return out.toByteArray()
     }
 
-    /** one text line drawn as a 1-bit picture (GS v 0): Android's own fonts, so 🌶 and other emoji print too */
+    /** one text line drawn as a 1-bit picture (GS v 0) with Android's own fonts, so 🌶 and other emoji print too.
+     *  "left\tright": the right part sits on the right edge (prices); a long left part wraps. "-" alone: a dotted rule. */
     fun raster(line: String, widthDots: Int, large: Boolean, bold: Boolean, center: Boolean): ByteArray {
         val w = widthDots.coerceIn(256, 832) / 8 * 8
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK; textSize = if (large) 46f else 24f
-            typeface = Typeface.create(Typeface.MONOSPACE, if (bold) Typeface.BOLD else Typeface.NORMAL)
+        val margin = (w / 72f)
+        if (line == "-") return bitmapBytes(w, (w / 24f).toInt()) { c ->
+            val p = Paint().apply { color = Color.BLACK; strokeWidth = 2f }
+            var x = margin; val y = w / 48f
+            while (x < w - margin) { c.drawLine(x, y, minOf(x + 3f, w - margin), y, p); x += 8f }
         }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK; textSize = if (large) w / 12.5f else w / 21f
+            typeface = Typeface.create(Typeface.DEFAULT, if (bold || large) Typeface.BOLD else Typeface.NORMAL)
+        }
+        if (line.isEmpty()) return bitmapBytes(w, (paint.textSize * 0.6f).toInt()) { }
+        val tab = line.indexOf('\t')
+        val left = if (tab >= 0) line.substring(0, tab) else line
+        val right = if (tab >= 0) line.substring(tab + 1) else ""
+        val rw = if (right.isEmpty()) 0f else paint.measureText(right) + paint.textSize * 0.8f
+        val rows = wrap(left, paint, w - 2 * margin - rw)
         val fm = paint.fontMetrics
-        val h = (fm.descent - fm.ascent + 4).toInt().coerceAtLeast(8)
+        val lh = (fm.descent - fm.ascent) * 1.08f
+        return bitmapBytes(w, (lh * rows.size + 4).toInt()) { c ->
+            rows.forEachIndexed { i, s ->
+                val y = -fm.ascent + 2 + lh * i
+                val x = if (center) ((w - paint.measureText(s)) / 2).coerceAtLeast(0f) else margin
+                c.drawText(s, x, y, paint)
+            }
+            if (right.isNotEmpty()) c.drawText(right, w - margin - paint.measureText(right), -fm.ascent + 2, paint)
+        }
+    }
+
+    // break a line into pieces that fit (keeps leading spaces on the first piece; long names go on more rows)
+    private fun wrap(s: String, p: Paint, max: Float): List<String> {
+        if (s.isEmpty() || p.measureText(s) <= max) return listOf(s)
+        val out = mutableListOf<String>(); var cur = StringBuilder()
+        for (ch in s) {
+            if (cur.isNotEmpty() && p.measureText(cur.toString() + ch) > max) {
+                val sp = cur.lastIndexOf(" ")
+                if (sp > cur.length / 2 && ch != ' ') { out.add(cur.substring(0, sp)); cur = StringBuilder("    " + cur.substring(sp + 1)) }
+                else { out.add(cur.toString()); cur = StringBuilder("    ") }
+            }
+            cur.append(ch)
+        }
+        if (cur.isNotBlank()) out.add(cur.toString())
+        return out
+    }
+
+    private fun bitmapBytes(w: Int, hIn: Int, draw: (Canvas) -> Unit): ByteArray {
+        val h = hIn.coerceAtLeast(4)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp); c.drawColor(Color.WHITE)
-        val tw = paint.measureText(line)
-        c.drawText(line, if (center) ((w - tw) / 2).coerceAtLeast(0f) else 0f, -fm.ascent + 2, paint)
+        val c = Canvas(bmp); c.drawColor(Color.WHITE); draw(c)
         val rowBytes = w / 8
         val out = ByteArrayOutputStream()
         out.write(byteArrayOf(GS, 0x76, 0x30, 0x00, (rowBytes and 0xFF).toByte(), (rowBytes shr 8).toByte(), (h and 0xFF).toByte(), (h shr 8).toByte()))
