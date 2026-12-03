@@ -35,7 +35,8 @@ object EscPos {
     private val MARK = Regex("^\\[\\[(CENTER|BIG|BOLD|DRAWER|TALL|IMG)]]")
 
     /** widthDots: 576 for 80 mm paper, 384 for 58 mm (only used for [[IMG]] lines) */
-    fun render(text: String, kanji: Boolean = true, cut: Boolean = true, widthDots: Int = 576): ByteArray {
+    /** fontScale: the printer's letter size from Prime POS 1.20.3 (小 0.85 / 中 1 / 大 1.25), used for picture lines; text lines get it from the server */
+    fun render(text: String, kanji: Boolean = true, cut: Boolean = true, widthDots: Int = 576, fontScale: Float = 1f): ByteArray {
         val out = ByteArrayOutputStream()
         var printed = false   // a job with only [[DRAWER]] opens the drawer without feeding or cutting blank paper
         out.write(byteArrayOf(ESC, 0x40))                                        // initialise
@@ -52,7 +53,7 @@ object EscPos {
             }
             if (drawer) out.write(drawerKick())
             if (drawer && line.isEmpty()) continue
-            if (img) { out.write(raster(line, widthDots, big || tall, bold, center)); printed = true; continue }
+            if (img) { out.write(raster(line, widthDots, big || tall, bold, center, fontScale)); printed = true; continue }
             if (center) out.write(byteArrayOf(ESC, 0x61, 0x01))
             if (big) out.write(byteArrayOf(GS, 0x21, 0x11)) else if (tall) out.write(byteArrayOf(GS, 0x21, 0x01))
             if (bold) out.write(byteArrayOf(ESC, 0x45, 0x01))
@@ -69,7 +70,7 @@ object EscPos {
 
     /** one text line drawn as a 1-bit picture (GS v 0) with Android's own fonts, so 🌶 and other emoji print too.
      *  "left\tright": the right part sits on the right edge (prices); a long left part wraps. "-" alone: a dotted rule. */
-    fun raster(line: String, widthDots: Int, large: Boolean, bold: Boolean, center: Boolean): ByteArray {
+    fun raster(line: String, widthDots: Int, large: Boolean, bold: Boolean, center: Boolean, scale: Float = 1f): ByteArray {
         val w = widthDots.coerceIn(256, 832) / 8 * 8
         val margin = (w / 72f)
         if (line == "-") return bitmapBytes(w, (w / 24f).toInt()) { c ->
@@ -78,7 +79,7 @@ object EscPos {
             while (x < w - margin) { c.drawLine(x, y, minOf(x + 3f, w - margin), y, p); x += 8f }
         }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK; textSize = if (large) w / 12.5f else w / 21f
+            color = Color.BLACK; textSize = (if (large) w / 12.5f else w / 21f) * scale.coerceIn(0.6f, 1.6f)
             typeface = Typeface.create(Typeface.DEFAULT, if (bold || large) Typeface.BOLD else Typeface.NORMAL)
         }
         if (line.isEmpty()) return bitmapBytes(w, (paint.textSize * 0.6f).toInt()) { }
