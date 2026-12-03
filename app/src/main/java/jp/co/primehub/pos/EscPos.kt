@@ -42,7 +42,7 @@ object EscPos {
         if (kanji) out.write(byteArrayOf(FS, 0x26, FS, 0x43, 0x01))              // Kanji mode on, Shift-JIS
         val clean = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC)   // "ハ"+゛ from a Mac -> "バ" (Shift-JIS has no combining marks)
         for (raw in clean.replace("\r\n", "\n").trimEnd('\n').split("\n")) {
-            if (raw.trim() == "[[CUT]]") { if (printed) out.write(byteArrayOf(ESC, 0x64, 0x04, GS, 0x56, 0x42, 0x00)); printed = false; continue }
+            if (raw.trim() == "[[CUT]]") { if (printed) out.write(byteArrayOf(ESC, 0x64, 0x01, GS, 0x56, 0x42, 0x00)); printed = false; continue }   // 1 line + feed to the cutter: less paper between dishes
             var line = raw
             var center = false; var big = false; var bold = false; var drawer = false; var tall = false; var img = false
             while (true) {
@@ -63,7 +63,7 @@ object EscPos {
             if (big || tall) out.write(byteArrayOf(GS, 0x21, 0x00))
             if (bold) out.write(byteArrayOf(ESC, 0x45, 0x00))
         }
-        if (cut && printed) out.write(byteArrayOf(ESC, 0x64, 0x04, GS, 0x56, 0x42, 0x00))    // feed 4 lines, partial cut
+        if (cut && printed) out.write(byteArrayOf(ESC, 0x64, 0x02, GS, 0x56, 0x42, 0x00))    // feed 2 lines, then GS V B feeds to the cutter and cuts (was 4: wasted paper)
         return out.toByteArray()
     }
 
