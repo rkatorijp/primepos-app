@@ -45,6 +45,18 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- 1.0.10: "Prime POS プリンター" in Android's print screen, so delivery apps print on the shop's receipt printers -->
+        <service
+            android:name=".DocPrintService"
+            android:label="@string/doc_print_name"
+            android:permission="android.permission.BIND_PRINT_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.printservice.PrintService" />
+            </intent-filter>
+            <meta-data android:name="android.printservice" android:resource="@xml/printservice" />
+        </service>
+
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
