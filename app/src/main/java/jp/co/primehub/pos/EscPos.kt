@@ -142,6 +142,35 @@ object EscPos {
         return out.toByteArray()
     }
 
+    /** a whole picture (a delivery app's order page) as 1-bit raster, sent in bands of 256 rows:
+     *  some printers (SII RP-F10, older Epson) drop one very tall GS v 0 image. */
+    fun image(bmp: Bitmap, threshold: Int = 165): ByteArray {
+        val w = bmp.width / 8 * 8; val rowBytes = w / 8
+        val out = ByteArrayOutputStream()
+        val px = IntArray(w)
+        var y0 = 0
+        while (y0 < bmp.height) {
+            val h = minOf(256, bmp.height - y0)
+            out.write(byteArrayOf(GS, 0x76, 0x30, 0x00, (rowBytes and 0xFF).toByte(), (rowBytes shr 8).toByte(), (h and 0xFF).toByte(), (h shr 8).toByte()))
+            for (y in y0 until y0 + h) {
+                bmp.getPixels(px, 0, w, 0, y, w, 1)
+                for (bx in 0 until rowBytes) {
+                    var b = 0
+                    for (bit in 0 until 8) {
+                        val p = px[bx * 8 + bit]
+                        val lum = (Color.red(p) * 299 + Color.green(p) * 587 + Color.blue(p) * 114) / 1000
+                        if (Color.alpha(p) > 80 && lum < threshold) b = b or (0x80 shr bit)
+                    }
+                    out.write(b)
+                }
+            }
+            y0 += h
+        }
+        return out.toByteArray()
+    }
+    fun begin(): ByteArray = byteArrayOf(ESC, 0x40)
+    fun feedCut(): ByteArray = byteArrayOf(ESC, 0x64, 0x02, GS, 0x56, 0x42, 0x00)
+
     /** ESC p 0 25 250: pulse on drawer pin 2 (the usual drawer connector) */
     fun drawerKick(): ByteArray = byteArrayOf(ESC, 0x70, 0x00, 0x19, 0xFA.toByte())
 

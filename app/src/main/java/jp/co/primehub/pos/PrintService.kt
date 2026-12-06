@@ -115,6 +115,7 @@ class PrintService : Service() {
             val dots = if (p.optInt("width", 42) <= 32) 384 else 576   // 58 mm / 80 mm paper
             EscPos.send(this, ip, port, EscPos.render(job.optString("text", ""), Prefs.kanji(this), widthDots = dots,
                 fontScale = when (p.optString("font", "m")) { "s" -> 0.85f; "l" -> 1.25f; else -> 1f }), p.optInt("copies", 1))
+            Prefs.rememberPrinter(this, name, ip, port, p.optInt("width", 42))
             http("$url?action=ack&id=$id", key)   // before the next check, or the same ticket could print twice
             val t = SimpleDateFormat("HH:mm", Locale.JAPAN).format(Date())
             val table = job.optString("table", "")

@@ -329,6 +329,7 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
                     if (!printerOk(p.optString("ip", ""), p.optInt("port", 9100))) { toast("⚠ $name: プリンターのアドレスではありません · Not a printer address on the shop network"); continue }
                     try {
                         EscPos.send(this@MainActivity, p.getString("ip"), p.optInt("port", 9100), EscPos.render(EscPos.testTicket(name, p.optInt("width", 48)), Prefs.kanji(this@MainActivity)))
+                        Prefs.rememberPrinter(this@MainActivity, name, p.getString("ip"), p.optInt("port", 9100), p.optInt("width", 48))
                         toast("✓ $name")
                     } catch (e: Exception) { toast("⚠ $name: ${printerError(e)}") }
                 }
