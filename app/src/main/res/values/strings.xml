@@ -6,4 +6,7 @@
     <string name="print_offline_prefix">サーバーに接続できません</string>
     <string name="print_failed">印刷できません</string>
     <string name="print_bad_key">接続が無効です。管理画面 → プリンター で接続し直してください</string>
+    <string name="doc_print_name">Prime POS プリンター</string>
+    <string name="doc_no_printer">プリンターが見つかりません。管理画面 → プリンター でテスト印刷してください</string>
+    <string name="doc_blank">印刷する内容がありません</string>
 </resources>
