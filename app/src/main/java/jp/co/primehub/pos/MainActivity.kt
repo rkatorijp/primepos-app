@@ -40,6 +40,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 
 /**
@@ -417,6 +418,20 @@ document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&
                 if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(timings, -1))
                 else v.vibrate(timings, -1)
             } catch (_: Exception) {}
+        }
+
+        /** 1.0.x: the app can read receipt photos on the tablet (POS → Expenses → scan receipt) */
+        @JavascriptInterface fun canOcr(): Boolean = ok()
+
+        /** read the text on a receipt photo (base64) on the tablet; the answer goes to window.PP_ocrDone(id, json) */
+        @JavascriptInterface fun ocrImage(b64: String, id: String) {
+            if (!ok() || b64.length > 12_000_000) return
+            val cb = id.filter { it.isLetterOrDigit() }.take(20)
+            runOnUiThread {
+                ReceiptOcr.read(b64) { json ->
+                    runOnUiThread { web.evaluateJavascript("window.PP_ocrDone&&window.PP_ocrDone(" + JSONObject.quote(cb) + "," + JSONObject.quote(json) + ")", null) }
+                }
+            }
         }
 
         /** open the cash drawer on a printer right now */
