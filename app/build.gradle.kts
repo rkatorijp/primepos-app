@@ -45,4 +45,6 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    // receipt photo → text, on the tablet (no internet, no per-use cost); Japanese + Latin model bundled in the app
+    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
 }
