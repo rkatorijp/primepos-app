@@ -12,6 +12,9 @@ Any Prime POS store can use it: install the app, sign in with your own store acc
   - Cash drawer opens on cash payment (drawer connected to the printer)
 - Printing keeps running in the background (notification "Prime POS 印刷中") and restarts after reboot
 - Menu CSV export downloads, photo upload
+- **Receipt scan for Expenses** (POS → 経費 → 📷 レシートを撮る / 🖼 写真から): the text on a shop receipt is read on the tablet
+  (Google ML Kit, Japanese model bundled — no internet, no AI service, no per-use cost). Prime POS (`ui/receipt.js`) then fills in
+  total, date, shop and category; staff check and press Save. The reading rules live in Prime POS, so they improve without a new app.
 
 ## Install
 1. Open **Actions** on this repository → the latest green **Android CI** run → **Artifacts** → download **PrimePOS-debug-apk** (unzip it to get the `.apk`).
@@ -39,7 +42,10 @@ Local build: Android Studio (JDK 17, SDK 34) → open the folder → Run.
 - **Boot receiver**: `RECEIVE_BOOT_COMPLETED` restarts printing after the tablet restarts — mention it in the same declaration.
 - **Payments**: buying Pro is hidden inside the app (the web pages check `PrimePOSApp` / the `PrimePOSApp/` user agent). Keep every
   new "buy" or "upgrade" button hidden in the app too, or Play will ask for Google Play Billing.
-- **Camera**: only asked when the scan button on the POS is used, only for pages on pos.primehub.co.jp.
+- **Camera**: only asked when a scan button on the POS is used (barcode / QR, receipt scan), only for pages on pos.primehub.co.jp.
+- **Data safety form**: receipt photos are read on the device and are not stored or sent by the app; only the numbers the staff save
+  (amount, date, memo) go to Prime POS like any typed expense. Answer "Photos: not collected" accordingly.
+- **App size**: the bundled Japanese text model adds roughly 10 MB to the download.
 
 ## Bridge safety (1.9.4)
 
@@ -47,3 +53,4 @@ Local build: Android Studio (JDK 17, SDK 34) → open the folder → Run.
 - other websites cannot load in a frame inside the app (`shouldInterceptRequest` in `MainActivity.kt`);
 - `printText`, `openDrawer` and `testPrint` only reach a paired Bluetooth printer or a private-network address
   (10.x, 172.16–31.x, 192.168.x) on a raw printing port 9100–9199. Printing from the server (print key) is not limited.
+- `ocrImage` (receipt scan) only answers on pos.primehub.co.jp pages, refuses images over ~9 MB, and returns the text to the page only.
